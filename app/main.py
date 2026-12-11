@@ -10,7 +10,7 @@ from app.db import get_connection, init_db, list_invoices, save_invoice_record, 
 from app.extractor import extract_invoice
 from app.verifier import verify_invoice
 
-upload_dir=path("uploads")
+upload_dir=Path("uploads")
 upload_dir.mkdir(exist_ok=True)
 
 app=FastAPI(title="Invoice Guard — Council AP Triage")
@@ -79,3 +79,4 @@ def decide_invoice(
         raise HTTPException(status_code=404, detail="Invoice not found.")
 
     return index(request=request, selected_id=invoice_id)
+

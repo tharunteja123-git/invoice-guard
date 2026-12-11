@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoice Guard — Accounts Payable Review</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background: #f6f7f9; color: #1f2937; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 18px; margin-bottom: 18px; }
+    .grid { display: grid; grid-template-columns: 1fr 1.6fr; gap: 18px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 12px; }
+    .SAFE_TO_APPROVE { background: #dcfce7; color: #166534; }
+    .NEEDS_HUMAN_REVIEW { background: #fef9c3; color: #854d0e; }
+    .BLOCKED_DUPLICATE { background: #fee2e2; color: #991b1b; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #e5e7eb; padding: 8px; text-align: left; font-size: 14px; }
+    th { background: #f9fafb; }
+    .issue { padding: 8px 12px; border-left: 4px solid #d97706; background: #fffbeb; margin-bottom: 8px; border-radius: 4px; }
+    .issue.BLOCK { border-left-color: #dc2626; background: #fef2f2; }
+    .inv-link { display: block; padding: 8px; border-bottom: 1px solid #f3f4f6; text-decoration: none; color: inherit; }
+    .inv-link:hover { background: #f9fafb; }
+    button { padding: 8px 14px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    .btn-primary { background: #111827; color: #fff; }
+    .btn-approve { background: #16a34a; color: #fff; }
+    .btn-review { background: #d97706; color: #fff; }
+    .btn-reject { background: #dc2626; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h2>Invoice Guard — Clerk Verification Workspace</h2>
+      <p>Upload a PDF invoice to extract fields with AI and run deterministic checks before payment.</p>
+      <form action="/upload" method="post" enctype="multipart/form-data">
+        <input type="file" name="file" accept="application/pdf" required />
+        <button type="submit" class="btn-primary">Upload &amp; Verify</button>
+      </form>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Processed Invoices ({{ invoices|length }})</h3>
+        {% if invoices %}
+          {% for inv in invoices %}
+            <a class="inv-link" href="/?selected_id={{ inv.id }}">
+              <strong>#{{ inv.id }} — {{ inv.invoice_number or 'N/A' }}</strong><br />
+              <span>{{ inv.vendor or 'Unknown Vendor' }}</span><br />
+              <span class="badge {{ inv.status }}">{{ inv.status }}</span>
+              <small>Clerk: {{ inv.clerk_decision }}</small>
+            </a>
+          {% endfor %}
+        {% else %}
+          <p>No invoices processed yet. Upload a sample PDF above.</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        {% if selected %}
+          <h3>Invoice Details: {{ selected.filename }}</h3>
+          <p>
+            <strong>System Status:</strong>
+            <span class="badge {{ selected.status }}">{{ selected.status }}</span>
+            &nbsp;|&nbsp; <strong>Method:</strong> {{ selected.extracted.extraction_method }}
+          </p>
+
+          <h4>Verification Checks</h4>
+          {% if selected.verification.issues %}
+            {% for issue in selected.verification.issues %}
+              <div class="issue {{ issue.severity }}">
+                <strong>[{{ issue.code }}]</strong> {{ issue.message }}
+              </div>
+            {% endfor %}
+          {% else %}
+            <p>All deterministic checks passed. Safe for clerk review/approval.</p>
+          {% endif %}
+
+          <h4>Extracted Fields</h4>
+          <p><strong>Vendor:</strong> {{ selected.extracted.vendor or 'N/A' }}</p>
+          <p><strong>Invoice #:</strong> {{ selected.extracted.invoice_number or 'N/A' }} | <strong>PO #:</strong> {{ selected.extracted.po_number or 'N/A' }}</p>
+          <p><strong>Invoice Date:</strong> {{ selected.extracted.invoice_date or 'N/A' }} | <strong>Due Date:</strong> {{ selected.extracted.due_date or 'N/A' }}</p>
+          <p>
+            <strong>Stated Subtotal:</strong> {{ selected.extracted.subtotal }} (Calculated: {{ selected.verification.calculated_subtotal }})<br />
+            <strong>Tax:</strong> {{ selected.extracted.tax }}<br />
+            <strong>Stated Total:</strong> {{ selected.extracted.total }} (Calculated w/ Tax: {{ selected.verification.calculated_total_with_tax }})
+          </p>
+
+          {% if selected.extracted.line_items %}
+            <table>
+              <thead>
+                <tr>
+                  <th>Description</th>
+                  <th>Qty</th>
+                  <th>Unit Price</th>
+                  <th>Line Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in selected.extracted.line_items %}
+                  <tr>
+                    <td>{{ item.description }}</td>
+                    <td>{{ item.quantity }}</td>
+                    <td>{{ item.unit_price }}</td>
+                    <td>{{ item.line_total }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          {% endif %}
+
+          <h4>Clerk Decision (Current: {{ selected.clerk_decision }})</h4>
+          <form action="/invoices/{{ selected.id }}/decision" method="post">
+            <input type="text" name="note" value="{{ selected.clerk_note or '' }}" placeholder="Optional clerk note / reason" style="width: 60%; padding: 7px;" />
+            <button type="submit" name="decision" value="APPROVED" class="btn-approve">Approve</button>
+            <button type="submit" name="decision" value="NEEDS_REVIEW" class="btn-review">Hold for Review</button>
+            <button type="submit" name="decision" value="REJECTED" class="btn-reject">Reject</button>
+          </form>
+        {% else %}
+          <p>Select or upload an invoice to inspect extracted fields and verification rules.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</body>
+</html>
