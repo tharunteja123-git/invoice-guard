@@ -1,0 +1,84 @@
+import json
+import os
+from typing import List
+import fitz
+import pdfplumber
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+from app.schemas import ExtractedInvoice
+
+load_dotenv()
+
+def extract_text_with_pdfplumber(pdf_path: str) -> str:
+    pages_text: List[str] = []
+    with pdfplumber.open(pdf_path) as pdf:
+        for idx, page in enumerate(pdf.pages, start=1):
+            text = (page.extract_text() or "").strip()
+            if text:
+                pages_text.append(f"--- Page {idx} ---\n{text}")
+    return "\n\n".join(pages_text).strip()
+
+
+def render_pdf_pages_to_png_bytes(pdf_path: str, dpi: int = 180) -> List[bytes]:
+    images: List[bytes] = []
+    doc = fitz.open(pdf_path)
+    try:
+        for page in doc:
+            pix = page.get_pixmap(dpi=dpi)
+            images.append(pix.tobytes("png"))
+    finally:
+        doc.close()
+    return images
+
+
+def extract_with_gemini(text_content: str, image_bytes_list: List[bytes], method_label: str) -> ExtractedInvoice:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or api_key == "paste_your_gemini_api_key_here":
+        return ExtractedInvoice(
+            extraction_method=f"{method_label} (no GEMINI_API_KEY set)",
+            low_confidence_fields=["vendor", "invoice_number", "total"],
+            raw_notes="Set GEMINI_API_KEY in .env to enable Gemini extraction.",
+        )
+
+    client = genai.Client(api_key=api_key)
+    contents: List[types.Part] = []
+
+    if text_content:
+        contents.append(f"Extracted PDF Text:\n{text_content}")
+
+    for img_bytes in image_bytes_list:
+        contents.append(types.Part.from_bytes(data=img_bytes, mime_type="image/png"))
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=contents,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ExtractedInvoice,
+            temperature=0.0,
+        ),
+    )
+
+    data = json.loads(response.text)
+    data["extraction_method"] = method_label
+    return ExtractedInvoice.model_validate(data)
+
+
+def extract_invoice(pdf_path: str) -> ExtractedInvoice:
+    digital_text = extract_text_with_pdfplumber(pdf_path)
+
+    # Scanned/image PDFs usually have very short or empty extracted text
+    if len(digital_text) >= 40:
+        return extract_with_gemini(
+            text_content=digital_text,
+            image_bytes_list=[],
+            method_label="pdfplumber + gemini-2.5-flash",
+        )
+
+    page_images = render_pdf_pages_to_png_bytes(pdf_path)
+    return extract_with_gemini(
+        text_content=digital_text,
+        image_bytes_list=page_images,
+        method_label="pymupdf-vision + gemini-2.5-flash",
+    )
