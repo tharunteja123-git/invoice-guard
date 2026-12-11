@@ -68,7 +68,7 @@ def extract_with_gemini(text_content: str, image_bytes_list: List[bytes], method
 def extract_invoice(pdf_path: str) -> ExtractedInvoice:
     digital_text = extract_text_with_pdfplumber(pdf_path)
 
-    # Scanned/image PDFs usually have very short or empty extracted text
+
     if len(digital_text) >= 40:
         return extract_with_gemini(
             text_content=digital_text,
