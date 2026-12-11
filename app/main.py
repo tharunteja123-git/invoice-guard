@@ -1,5 +1,4 @@
 import json
-import os
 import shutil
 from pathlib import Path
 from typing import Optional
@@ -10,19 +9,22 @@ from app.db import get_connection, init_db, list_invoices, save_invoice_record, 
 from app.extractor import extract_invoice
 from app.verifier import verify_invoice
 
-upload_dir=Path("uploads")
-upload_dir.mkdir(exist_ok=True)
+UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR.mkdir(exist_ok=True)
 
-app=FastAPI(title="Invoice Guard — Council AP Triage")
-templates=Jinja2Templates(directory="templates")
+app = FastAPI(title="Invoice Guard — Council AP Triage")
+templates = Jinja2Templates(directory="app/templates")
+
 
 @app.on_event("startup")
-def startup_event():
+def on_startup() -> None:
     init_db()
+
+
 @app.get("/", response_class=HTMLResponse)
-def index(request: Request,selected_id: Optional[int] = None):
-    records=list_invoices()
-    selected=None
+def index(request: Request, selected_id: Optional[int] = None):
+    records = list_invoices()
+    selected = None
 
     target_id = selected_id or (records[0]["id"] if records else None)
     if target_id is not None:
@@ -34,13 +36,14 @@ def index(request: Request,selected_id: Optional[int] = None):
                 selected["verification"] = json.loads(selected["verification_json"])
 
     return templates.TemplateResponse(
+        request,
         "index.html",
         {
-            "request": request,
             "invoices": records,
             "selected": selected,
         },
     )
+
 
 @app.post("/upload", response_class=HTMLResponse)
 async def upload_invoice(request: Request, file: UploadFile = File(...)):
@@ -48,7 +51,7 @@ async def upload_invoice(request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Please upload a PDF invoice.")
 
     safe_name = Path(file.filename).name
-    dest_path = upload_dir / safe_name
+    dest_path = UPLOAD_DIR / safe_name
     with dest_path.open("wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
@@ -61,6 +64,7 @@ async def upload_invoice(request: Request, file: UploadFile = File(...)):
         verification=verification.model_dump(),
     )
     return index(request=request, selected_id=new_id)
+
 
 @app.post("/invoices/{invoice_id}/decision", response_class=HTMLResponse)
 def decide_invoice(
@@ -79,4 +83,3 @@ def decide_invoice(
         raise HTTPException(status_code=404, detail="Invoice not found.")
 
     return index(request=request, selected_id=invoice_id)
-

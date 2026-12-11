@@ -10,6 +10,18 @@ from app.schemas import ExtractedInvoice
 
 load_dotenv()
 
+EXTRACTION_PROMPT = """
+You are an accounts payable document parser for a city council.
+Extract structured invoice fields accurately from the provided invoice text or scanned image.
+Rules:
+- Do not guess missing values; use null if a field is not present.
+- Normalize dates to YYYY-MM-DD when clear.
+- For line_items, extract description, quantity, unit_price, and line_total as numbers.
+- Add field names (such as "invoice_number", "total", "vendor", "invoice_date") to low_confidence_fields
+  if the scan is blurry, tilted, speckled, or has ambiguous characters (like 0 vs O or 1 vs I).
+"""
+
+
 def extract_text_with_pdfplumber(pdf_path: str) -> str:
     pages_text: List[str] = []
     with pdfplumber.open(pdf_path) as pdf:
@@ -42,7 +54,7 @@ def extract_with_gemini(text_content: str, image_bytes_list: List[bytes], method
         )
 
     client = genai.Client(api_key=api_key)
-    contents: List[types.Part] = []
+    contents: List[object] = [EXTRACTION_PROMPT]
 
     if text_content:
         contents.append(f"Extracted PDF Text:\n{text_content}")
@@ -68,7 +80,7 @@ def extract_with_gemini(text_content: str, image_bytes_list: List[bytes], method
 def extract_invoice(pdf_path: str) -> ExtractedInvoice:
     digital_text = extract_text_with_pdfplumber(pdf_path)
 
-
+    # Scanned/image PDFs usually have very short or empty extracted text
     if len(digital_text) >= 40:
         return extract_with_gemini(
             text_content=digital_text,

@@ -19,7 +19,7 @@ def _parse_iso_date(value: Optional[str]) -> Optional[date]:
 def verify_invoice(invoice: ExtractedInvoice) -> VerificationResult:
     issues = []
 
-
+    # 1. Required fields check
     if not invoice.vendor or not invoice.vendor.strip():
         issues.append(
             VerificationIssue(
@@ -45,7 +45,7 @@ def verify_invoice(invoice: ExtractedInvoice) -> VerificationResult:
             )
         )
 
-
+    # 2. Exact & near-duplicate checks against previously processed invoices
     dup = find_exact_duplicate(invoice.vendor, invoice.invoice_number)
     if dup:
         issues.append(
@@ -73,7 +73,7 @@ def verify_invoice(invoice: ExtractedInvoice) -> VerificationResult:
             )
         )
 
-
+    # 3. Line-item & tax math check
     calc_subtotal = round(sum(item.line_total for item in invoice.line_items), 2)
     tax_val = round(invoice.tax or 0.0, 2)
     calc_total_with_tax = round(calc_subtotal + tax_val, 2)
@@ -128,7 +128,7 @@ def verify_invoice(invoice: ExtractedInvoice) -> VerificationResult:
             )
         )
 
-
+    # 5. Date sanity checks
     inv_dt = _parse_iso_date(invoice.invoice_date)
     due_dt = _parse_iso_date(invoice.due_date)
     today = date.today()
@@ -151,6 +151,7 @@ def verify_invoice(invoice: ExtractedInvoice) -> VerificationResult:
             )
         )
 
+    # 6. Low-confidence vision/OCR fields
     if invoice.low_confidence_fields:
         fields_str = ", ".join(invoice.low_confidence_fields)
         issues.append(
@@ -161,6 +162,7 @@ def verify_invoice(invoice: ExtractedInvoice) -> VerificationResult:
             )
         )
 
+    # Determine final status
     if any(i.severity == "BLOCK" for i in issues):
         status = "BLOCKED_DUPLICATE"
     elif any(i.severity == "REVIEW" for i in issues):
