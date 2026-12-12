@@ -44,13 +44,37 @@ def render_pdf_pages_to_png_bytes(pdf_path: str, dpi: int = 180) -> List[bytes]:
     return images
 
 
+def _normalize_extracted(data: dict, method_label: str) -> ExtractedInvoice:
+    raw_items = data.get("line_items") or []
+    clean_items = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        clean_items.append(
+            {
+                "description": item.get("description") or "",
+                "quantity": float(item["quantity"]) if item.get("quantity") is not None else 0.0,
+                "unit_price": float(item["unit_price"]) if item.get("unit_price") is not None else 0.0,
+                "line_total": float(item["line_total"]) if item.get("line_total") is not None else 0.0,
+            }
+        )
+
+    data["currency"] = data.get("currency") or "GBP"
+    data["line_items"] = clean_items
+    data["low_confidence_fields"] = list(data.get("low_confidence_fields") or [])
+    data["extraction_method"] = method_label
+    return ExtractedInvoice.model_validate(data)
+
+
 def extract_with_gemini(text_content: str, image_bytes_list: List[bytes], method_label: str) -> ExtractedInvoice:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key or api_key == "paste_your_gemini_api_key_here":
-        return ExtractedInvoice(
-            extraction_method=f"{method_label} (no GEMINI_API_KEY set)",
-            low_confidence_fields=["vendor", "invoice_number", "total"],
-            raw_notes="Set GEMINI_API_KEY in .env to enable Gemini extraction.",
+        return _normalize_extracted(
+            {
+                "low_confidence_fields": ["vendor", "invoice_number", "total"],
+                "raw_notes": "Set GEMINI_API_KEY in .env to enable Gemini extraction.",
+            },
+            method_label=f"{method_label} (no GEMINI_API_KEY set)",
         )
 
     client = genai.Client(api_key=api_key)
@@ -63,7 +87,7 @@ def extract_with_gemini(text_content: str, image_bytes_list: List[bytes], method
         contents.append(types.Part.from_bytes(data=img_bytes, mime_type="image/png"))
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=contents,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -73,24 +97,23 @@ def extract_with_gemini(text_content: str, image_bytes_list: List[bytes], method
     )
 
     data = json.loads(response.text)
-    data["extraction_method"] = method_label
-    return ExtractedInvoice.model_validate(data)
+    return _normalize_extracted(data, method_label=method_label)
 
 
 def extract_invoice(pdf_path: str) -> ExtractedInvoice:
     digital_text = extract_text_with_pdfplumber(pdf_path)
 
-    # Scanned/image PDFs usually have very short or empty extracted text
     if len(digital_text) >= 40:
         return extract_with_gemini(
             text_content=digital_text,
             image_bytes_list=[],
-            method_label="pdfplumber + gemini-2.5-flash",
+            method_label="pdfplumber + gemini-3.5-flash-lite",
         )
 
     page_images = render_pdf_pages_to_png_bytes(pdf_path)
     return extract_with_gemini(
         text_content=digital_text,
         image_bytes_list=page_images,
-        method_label="pymupdf-vision + gemini-2.5-flash",
+        method_label="pymupdf-vision + gemini-3.5-flash-lite",
     )
+
