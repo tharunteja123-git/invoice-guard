@@ -15,7 +15,27 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 app = FastAPI(title="Invoice Guard — Council AP Triage")
 templates = Jinja2Templates(directory="app/templates")
 
+def format_extraction_label(raw_method: Optional[str]) -> str:
+    method = (raw_method or "").lower()
+    if "pymupdf-vision" in method or "vision" in method:
+        return "Scanned PDF (Vision)"
+    if "pdfplumber" in method:
+        return "Digital PDF"
+    return "Standard Extraction"
 
+def _enrich_invoice_row(row_data: Dict[str, Any]) -> Dict[str, Any]:
+    item = dict(row_data)
+    extracted = item.get("extracted")
+    if isinstance(extracted, str):
+        extracted = json.loads(extracted)
+    if not isinstance(extracted, dict):
+        extracted = {}
+
+    raw_method = extracted.get("extraction_method") or item.get("extraction_method")
+    extracted["display_method"] = format_extraction_label(raw_method)
+    item["extracted"] = extracted
+    item["display_method"] = extracted["display_method"]
+    return item
 @app.on_event("startup")
 def on_startup() -> None:
     init_db()
