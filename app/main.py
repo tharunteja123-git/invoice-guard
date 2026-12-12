@@ -1,13 +1,13 @@
 import json
 import shutil
 from pathlib import Path
-from typing import Optional
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from app.db import get_connection, init_db, list_invoices, save_invoice_record, update_clerk_decision
 from app.extractor import extract_invoice
 from app.verifier import verify_invoice
+from typing import Any, Dict, Optional
 
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
